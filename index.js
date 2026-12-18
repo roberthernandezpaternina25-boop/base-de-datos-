@@ -74,6 +74,7 @@ async function crearTablaUsuarios() {
         email VARCHAR(255) UNIQUE NOT NULL,
         password_hash TEXT NOT NULL,
         telefono VARCHAR(30) NOT NULL,
+        is_admin BOOLEAN NOT NULL DEFAULT FALSE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
@@ -82,12 +83,25 @@ async function crearTablaUsuarios() {
       ALTER TABLE users
         ADD COLUMN IF NOT EXISTS password_hash TEXT,
         ADD COLUMN IF NOT EXISTS telefono VARCHAR(30),
+        ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE,
         ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
     `);
 
     console.log("Tabla users lista");
   } catch (error) {
     console.error("Error creando la tabla users:", error);
+  }
+}
+
+async function asignarAdministradorConfigurado() {
+  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if (!adminEmail) return;
+
+  try {
+    await pool.query('UPDATE users SET is_admin = TRUE WHERE lower(email) = $1', [adminEmail]);
+    console.log('Cuenta administradora configurada');
+  } catch (error) {
+    console.error('Error configurando la cuenta administradora:', error);
   }
 }
 
@@ -131,6 +145,123 @@ app.get('/products', async (req, res) => {
   } catch (error) {
     console.error('Error consultando productos:', error);
     res.status(500).json({ error: 'No fue posible cargar los productos' });
+  }
+});
+
+function adminMiddleware(req, res, next) {
+  const payload = verifyToken(req.cookies.token);
+  if (!payload) {
+    return res.status(401).json({ error: 'Inicia sesión para continuar' });
+  }
+
+  pool.query('SELECT is_admin FROM users WHERE id = $1', [payload.id])
+    .then(result => {
+      if (!result.rows[0]?.is_admin) {
+        return res.status(403).json({ error: 'No tienes permiso para administrar la tienda' });
+      }
+
+      req.user = payload;
+      next();
+    })
+    .catch(error => {
+      console.error('Error verificando permisos de administrador:', error);
+      res.status(500).json({ error: 'No fue posible verificar los permisos' });
+    });
+}
+
+function normalizeProductInput(body = {}) {
+  const gender = normalizeText(body.gender, 20)?.toLowerCase();
+  const subcategory = normalizeText(body.subcategory, 60)?.toLowerCase();
+  const title = normalizeText(body.title, 120);
+  const description = normalizeText(body.description, 250);
+  const image = normalizeText(body.image, 2000);
+  const price = Number(body.price);
+  const originalPrice = body.originalPrice === '' || body.originalPrice === null || body.originalPrice === undefined
+    ? null
+    : Number(body.originalPrice);
+  const reference = normalizeText(body.reference, 60) || `V7-${Date.now()}`;
+  const images = Array.isArray(body.images)
+    ? body.images.map(value => normalizeText(value, 2000)).filter(Boolean).slice(0, 8)
+    : [];
+
+  const isSafeUrl = value => {
+    try {
+      return ['http:', 'https:'].includes(new URL(value).protocol);
+    } catch (error) {
+      return false;
+    }
+  };
+
+  if (!['men', 'women'].includes(gender) || !subcategory || !title || !description) return null;
+  if (!Number.isFinite(price) || price <= 0) return null;
+  if (originalPrice !== null && (!Number.isFinite(originalPrice) || originalPrice <= 0)) return null;
+  if (!isSafeUrl(image) || images.some(value => !isSafeUrl(value))) return null;
+
+  return { gender, subcategory, title, description, image, price, originalPrice, reference, images };
+}
+
+app.get('/admin/products', adminMiddleware, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, genero AS gender, subcategoria AS subcategory, nombre AS title, precio AS price, precio_original AS "originalPrice", descripcion AS description, imagen_url AS image, imagenes AS images, referencia AS reference FROM productos ORDER BY id DESC'
+    );
+    res.json({ products: result.rows });
+  } catch (error) {
+    console.error('Error consultando catálogo de administración:', error);
+    res.status(500).json({ error: 'No fue posible cargar los productos' });
+  }
+});
+
+app.post('/admin/products', adminMiddleware, async (req, res) => {
+  const product = normalizeProductInput(req.body);
+  if (!product) return res.status(400).json({ error: 'Revisa los datos del producto' });
+
+  try {
+    const result = await pool.query(
+      `INSERT INTO productos (genero, subcategoria, nombre, precio, precio_original, descripcion, imagen_url, imagenes, referencia)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+       RETURNING id, genero AS gender, subcategoria AS subcategory, nombre AS title, precio AS price, precio_original AS "originalPrice", descripcion AS description, imagen_url AS image, imagenes AS images, referencia AS reference`,
+      [product.gender, product.subcategory, product.title, product.price, product.originalPrice, product.description, product.image, JSON.stringify(product.images), product.reference]
+    );
+    res.status(201).json({ product: result.rows[0] });
+  } catch (error) {
+    console.error('Error creando producto:', error);
+    res.status(500).json({ error: 'No fue posible guardar el producto. Verifica que la referencia no esté repetida.' });
+  }
+});
+
+app.put('/admin/products/:id', adminMiddleware, async (req, res) => {
+  const productId = normalizePositiveInteger(req.params.id);
+  const product = normalizeProductInput(req.body);
+  if (!productId || !product) return res.status(400).json({ error: 'Revisa los datos del producto' });
+
+  try {
+    const result = await pool.query(
+      `UPDATE productos SET genero = $1, subcategoria = $2, nombre = $3, precio = $4,
+       precio_original = $5, descripcion = $6, imagen_url = $7, imagenes = $8::jsonb, referencia = $9
+       WHERE id = $10
+       RETURNING id, genero AS gender, subcategoria AS subcategory, nombre AS title, precio AS price, precio_original AS "originalPrice", descripcion AS description, imagen_url AS image, imagenes AS images, referencia AS reference`,
+      [product.gender, product.subcategory, product.title, product.price, product.originalPrice, product.description, product.image, JSON.stringify(product.images), product.reference, productId]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'No se encontró el producto' });
+    res.json({ product: result.rows[0] });
+  } catch (error) {
+    console.error('Error actualizando producto:', error);
+    res.status(500).json({ error: 'No fue posible actualizar el producto' });
+  }
+});
+
+app.delete('/admin/products/:id', adminMiddleware, async (req, res) => {
+  const productId = normalizePositiveInteger(req.params.id);
+  if (!productId) return res.status(400).json({ error: 'Producto inválido' });
+
+  try {
+    const result = await pool.query('DELETE FROM productos WHERE id = $1', [productId]);
+    if (!result.rowCount) return res.status(404).json({ error: 'No se encontró el producto' });
+    res.json({ message: 'Producto eliminado' });
+  } catch (error) {
+    console.error('Error eliminando producto:', error);
+    res.status(500).json({ error: 'No fue posible eliminar el producto' });
   }
 });
 
@@ -191,7 +322,7 @@ app.post("/register", async (req, res) => {
       `INSERT INTO users
        (nombre, apellido, email, password_hash, telefono)
        VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, nombre, apellido, email, telefono, created_at`,
+       RETURNING id, nombre, apellido, email, telefono, is_admin, created_at`,
       [
         safeNombre,
         safeApellido,
@@ -267,7 +398,7 @@ app.post('/login', async (req, res) => {
     }
 
     const result = await pool.query(
-      'SELECT id, nombre, apellido, email, password_hash, telefono FROM users WHERE email = $1',
+      'SELECT id, nombre, apellido, email, password_hash, telefono, is_admin FROM users WHERE email = $1',
       [safeEmail]
     );
 
@@ -310,7 +441,7 @@ app.get('/me', async (req, res) => {
 
   try {
     const result = await pool.query(
-      'SELECT id, nombre, apellido, email, telefono, created_at FROM users WHERE id = $1',
+      'SELECT id, nombre, apellido, email, telefono, is_admin, created_at FROM users WHERE id = $1',
       [payload.id]
     );
 
@@ -472,6 +603,7 @@ const PORT = process.env.PORT || 3000;
 async function iniciarServidor() {
   try {
     await crearTablaUsuarios();
+    await asignarAdministradorConfigurado();
     await crearTablaCarrito();
 
     app.listen(PORT, () => {

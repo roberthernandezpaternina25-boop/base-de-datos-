@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self' https:; form-action 'self'; upgrade-insecure-requests;" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Administración | Vertic7</title>
+    <link rel="stylesheet" href="estilo.css" />
+  </head>
+  <body class="admin-page">
+    <header class="admin-topbar">
+      <a class="brand" href="/">Vertic7</a>
+      <a class="btn btn-secondary" href="/">Volver a la tienda</a>
+    </header>
+
+    <main class="admin-main">
+      <section class="admin-heading">
+        <p class="eyebrow">Panel de administración</p>
+        <h1>Catálogo</h1>
+        <p>Agrega productos y mantén actualizada la colección de Vertic7.</p>
+      </section>
+
+      <p id="admin-status" class="admin-status" role="status">Verificando acceso…</p>
+
+      <form id="admin-login-form" class="admin-form admin-login-form" hidden>
+        <div class="admin-form-heading">
+          <div>
+            <p class="eyebrow">Acceso seguro</p>
+            <h2>Ingresa con tu cuenta administradora</h2>
+          </div>
+        </div>
+        <div class="admin-form-grid">
+          <label>Correo electrónico
+            <input name="email" type="email" autocomplete="username" required />
+          </label>
+          <label>Contraseña
+            <input name="password" type="password" autocomplete="current-password" required />
+          </label>
+        </div>
+        <div class="admin-form-actions">
+          <button id="admin-login-submit" class="btn btn-primary" type="submit">Ingresar</button>
+          <p id="admin-login-message" class="admin-form-message" role="status"></p>
+        </div>
+      </form>
+
+      <section id="admin-workspace" class="admin-workspace" hidden>
+        <form id="admin-product-form" class="admin-form">
+          <div class="admin-form-heading">
+            <div>
+              <p class="eyebrow">Producto</p>
+              <h2 id="admin-form-title">Agregar producto</h2>
+            </div>
+            <button id="admin-cancel-edit" class="btn btn-secondary" type="button" hidden>Cancelar edición</button>
+          </div>
+
+          <div class="admin-form-grid">
+            <label>Referencia
+              <input name="reference" maxlength="60" placeholder="Ej. V7-101" required />
+            </label>
+            <label>Nombre del producto
+              <input name="title" maxlength="120" required />
+            </label>
+            <label>Sección
+              <select name="gender" required>
+                <option value="men">Caballeros</option>
+                <option value="women">Damas</option>
+              </select>
+            </label>
+            <label>Subcategoría
+              <input name="subcategory" maxlength="60" placeholder="Camisetas o pantalones" required />
+            </label>
+            <label>Precio
+              <input name="price" type="number" min="0.001" step="0.001" required />
+            </label>
+            <label>Precio anterior (opcional)
+              <input name="originalPrice" type="number" min="0.001" step="0.001" />
+            </label>
+            <label class="admin-form-wide">Descripción
+              <textarea name="description" maxlength="250" rows="3" required></textarea>
+            </label>
+            <label class="admin-form-wide">URL de la imagen principal
+              <input name="image" type="url" placeholder="https://…" required />
+            </label>
+            <label class="admin-form-wide">URLs de imágenes adicionales (una por línea)
+              <textarea name="images" rows="3" placeholder="https://…"></textarea>
+            </label>
+          </div>
+
+          <div class="admin-form-actions">
+            <button id="admin-save-product" class="btn btn-primary" type="submit">Guardar producto</button>
+            <p id="admin-form-message" class="admin-form-message" role="status"></p>
+          </div>
+        </form>
+
+        <section class="admin-products-section">
+          <div class="admin-list-heading">
+            <div>
+              <p class="eyebrow">Inventario publicado</p>
+              <h2>Productos <span id="admin-product-count">0</span></h2>
+            </div>
+            <button id="admin-refresh" class="btn btn-secondary" type="button">Actualizar lista</button>
+          </div>
+          <div id="admin-product-list" class="admin-product-list"></div>
+        </section>
+      </section>
+    </main>
+
+    <script src="admin.js"></script>
+  </body>
+</html>
